@@ -1,7 +1,5 @@
 # 👖 Pants Masters — Jeans/Pants Factory E-Commerce Website
 
-> **Premium Pants for Every Occasion** — India-based pants manufacturing factory since 1995. B2B + B2C.
-
 ## Tech Stack
 
 | Layer     | Technology                                       |
