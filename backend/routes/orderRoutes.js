@@ -2,34 +2,99 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../config/pg');
 
-// POST /api/orders - Create order & process payment
+// GET /api/orders - Get all orders (online + offline)
+router.get('/', async (req, res) => {
+  try {
+    const ordersResult = await pool.query('SELECT * FROM orders ORDER BY created_at DESC');
+    const orders = ordersResult.rows;
+
+    // Fetch items & payments for each order
+    const fullOrders = await Promise.all(
+      orders.map(async (order) => {
+        const itemsRes = await pool.query('SELECT * FROM order_items WHERE order_id = $1', [order.id]);
+        const payRes = await pool.query('SELECT * FROM payments WHERE order_id = $1', [order.id]);
+        return {
+          _id: order.id,
+          customer: {
+            name: order.customer_name,
+            email: order.customer_email,
+            phone: order.customer_phone,
+            address: {
+              street: order.address_street,
+              city: order.address_city,
+              state: order.address_states,
+              pincode: order.address_pincode,
+            },
+          },
+          items: itemsRes.rows.map((item) => ({
+            productId: item.product_id,
+            name: item.product_name,
+            price: parseFloat(item.price),
+            quantity: item.quantity,
+            image: item.image,
+          })),
+          totalAmount: parseFloat(order.total_amount),
+          payment: payRes.rows[0]
+            ? {
+                method: payRes.rows[0].method,
+                status: payRes.rows[0].status,
+                transactionId: payRes.rows[0].transaction_id,
+              }
+            : { method: 'COD', status: 'unpaid', transactionId: '' },
+          orderStatus: order.order_status,
+          orderSource: order.order_source || 'online',
+          notes: order.notes || '',
+          createdAt: order.created_at,
+        };
+      })
+    );
+
+    res.json(fullOrders);
+  } catch (err) {
+    console.error('Get all orders error:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// POST /api/orders - Create order & process payment (supports online + offline)
 router.post('/', async (req, res) => {
   const client = await pool.connect();
   try {
-    const { customer, items, totalAmount, payment } = req.body;
+    const { customer, items, totalAmount, payment, orderSource = 'online', orderStatus, notes = '' } = req.body;
 
     // Validate required fields
-    if (!customer || !items || !items.length || !totalAmount || !payment) {
+    if (!customer || !items || !items.length || totalAmount === undefined || !payment) {
       return res.status(400).json({ message: 'Missing required order fields' });
     }
 
-    // Simulate payment processing (in production, integrate Razorpay/Stripe here)
-    const paymentResult = simulatePayment(payment);
-    const finalStatus = paymentResult.success ? 'confirmed' : 'placed';
+    let finalStatus = orderStatus;
+    let payStatus = payment.status;
+    let txnId = payment.transactionId || '';
 
-    // Use a transaction to insert order + items + payment atomically
+    // If online order without explicit status, simulate payment
+    if (orderSource === 'online' && !orderStatus) {
+      const paymentResult = simulatePayment(payment);
+      finalStatus = paymentResult.success ? 'confirmed' : 'placed';
+      payStatus = paymentResult.success ? 'completed' : 'failed';
+      txnId = paymentResult.transactionId;
+    } else {
+      finalStatus = finalStatus || 'placed';
+      payStatus = payStatus || (payment.method === 'COD' ? 'unpaid' : 'completed');
+      txnId = txnId || `OFFLINE_${Date.now()}`;
+    }
+
     await client.query('BEGIN');
 
     // 1. Insert order
     const orderResult = await client.query(
       `INSERT INTO orders (customer_name, customer_email, customer_phone, 
         address_street, address_city, address_states, address_pincode,
-        total_amount, order_status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING id, order_status, created_at`,
+        total_amount, order_status, order_source, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING id, order_status, order_source, notes, created_at`,
       [
         customer.name,
-        customer.email,
+        customer.email || `${customer.phone || 'offline'}@wholesale.dm`,
         customer.phone || '',
         customer.address?.street || '',
         customer.address?.city || '',
@@ -37,6 +102,8 @@ router.post('/', async (req, res) => {
         customer.address?.pincode || '',
         totalAmount,
         finalStatus,
+        orderSource,
+        notes,
       ]
     );
     const order = orderResult.rows[0];
@@ -46,7 +113,7 @@ router.post('/', async (req, res) => {
       await client.query(
         `INSERT INTO order_items (order_id, product_id, product_name, price, quantity, image)
          VALUES ($1, $2, $3, $4, $5, $6)`,
-        [order.id, item.productId, item.name, item.price, item.quantity, item.image || '']
+        [order.id, item.productId || 'SKU_GEN', item.name, parseFloat(item.price) || 0, item.quantity, item.image || '']
       );
     }
 
@@ -56,35 +123,64 @@ router.post('/', async (req, res) => {
        VALUES ($1, $2, $3, $4, $5)`,
       [
         order.id,
-        payment.method,
+        payment.method || 'COD',
         totalAmount,
-        paymentResult.success ? 'completed' : 'failed',
-        paymentResult.transactionId,
+        payStatus,
+        txnId,
       ]
     );
 
     await client.query('COMMIT');
 
-    if (paymentResult.success) {
-      res.status(201).json({
-        message: 'Order placed successfully!',
-        orderId: order.id,
-        transactionId: paymentResult.transactionId,
-        status: 'completed',
-      });
-    } else {
-      res.status(402).json({
-        message: 'Payment failed. Please try again.',
-        orderId: order.id,
-        status: 'failed',
-      });
-    }
+    res.status(201).json({
+      message: 'Order created successfully!',
+      orderId: order.id,
+      transactionId: txnId,
+      status: finalStatus,
+      orderSource: order.order_source,
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('Order error:', err);
     res.status(500).json({ message: err.message });
   } finally {
     client.release();
+  }
+});
+
+// PATCH /api/orders/:id - Update order status, payment status/method, and notes
+router.patch('/:id', async (req, res) => {
+  try {
+    const { orderStatus, paymentStatus, paymentMethod, notes } = req.body;
+
+    if (orderStatus !== undefined) {
+      await pool.query('UPDATE orders SET order_status = $1 WHERE id = $2', [orderStatus, req.params.id]);
+    }
+    if (notes !== undefined) {
+      await pool.query('UPDATE orders SET notes = $1 WHERE id = $2', [notes, req.params.id]);
+    }
+    if (paymentStatus !== undefined || paymentMethod !== undefined) {
+      const payCheck = await pool.query('SELECT * FROM payments WHERE order_id = $1', [req.params.id]);
+      if (payCheck.rows.length > 0) {
+        if (paymentStatus !== undefined) {
+          await pool.query('UPDATE payments SET status = $1 WHERE order_id = $2', [paymentStatus, req.params.id]);
+        }
+        if (paymentMethod !== undefined) {
+          await pool.query('UPDATE payments SET method = $1 WHERE order_id = $2', [paymentMethod, req.params.id]);
+        }
+      } else {
+        await pool.query(
+          `INSERT INTO payments (order_id, method, amount, status, transaction_id)
+           VALUES ($1, $2, (SELECT total_amount FROM orders WHERE id = $1), $3, $4)`,
+          [req.params.id, paymentMethod || 'COD', paymentStatus || 'unpaid', `UPD_${Date.now()}`]
+        );
+      }
+    }
+
+    res.json({ message: 'Order updated successfully' });
+  } catch (err) {
+    console.error('Update order error:', err);
+    res.status(500).json({ message: err.message });
   }
 });
 
@@ -137,6 +233,20 @@ router.get('/:id', async (req, res) => {
     });
   } catch (err) {
     console.error('Get order error:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// DELETE /api/orders/:id - Delete an order
+router.delete('/:id', async (req, res) => {
+  try {
+    const orderId = req.params.id;
+    await pool.query('DELETE FROM order_items WHERE order_id = $1', [orderId]);
+    await pool.query('DELETE FROM payments WHERE order_id = $1', [orderId]);
+    await pool.query('DELETE FROM orders WHERE id = $1', [orderId]);
+    res.json({ success: true, message: 'Order deleted successfully' });
+  } catch (err) {
+    console.error('Delete order error:', err);
     res.status(500).json({ message: err.message });
   }
 });

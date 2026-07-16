@@ -1,9 +1,0 @@
-{
-  "name": "jeans-factory-frontend",
-  "version": "1.0.0",
-  "description": "Frontend for Denim Masters Jeans Factory Website",
-  "scripts": {
-    "frontend": "npx -y serve -l 3000 -c serve.json",
-    "start": "npx -y serve -l 3000 -c serve.json"
-  }
-}

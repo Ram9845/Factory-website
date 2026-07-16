@@ -52,8 +52,13 @@ async function initPG() {
         address_pincode VARCHAR(10) DEFAULT '',
         total_amount    DECIMAL(10,2) NOT NULL,
         order_status    VARCHAR(50) DEFAULT 'placed',
+        order_source    VARCHAR(20) DEFAULT 'online',
+        notes           TEXT DEFAULT '',
         created_at      TIMESTAMP DEFAULT NOW()
       );
+
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_source VARCHAR(20) DEFAULT 'online';
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT '';
 
       -- Order Items
       CREATE TABLE IF NOT EXISTS order_items (

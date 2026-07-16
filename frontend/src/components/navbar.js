@@ -70,6 +70,18 @@ export async function renderNavbar() {
 
   // Update auth state in navbar
   updateNavbarAuth();
+  updateNavbarVisibility();
+  window.addEventListener('hashchange', () => {
+    updateNavbarVisibility();
+    updateNavbarAuth();
+  });
+}
+
+export function updateNavbarVisibility() {
+  const isAdmin = window.location.hash.startsWith('#admin');
+  document.querySelectorAll('a[data-page="products"], a[data-page="contact"], #cart-toggle, #cart-toggle-mobile, .nav-cart').forEach(el => {
+    el.style.display = isAdmin ? 'none' : '';
+  });
 }
 
 export function updateNavbarAuth() {
@@ -78,15 +90,18 @@ export function updateNavbarAuth() {
 
   if (isLoggedIn()) {
     const user = getStoredUser();
-    const initials = (user?.fullName || 'U').split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
-    const firstName = (user?.fullName || 'User').split(' ')[0];
+    const isAdmin = user?.role === 'admin';
+    const initials = (user?.fullName || user?.name || 'U').split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+    const firstName = (user?.fullName || user?.name || 'User').split(' ')[0];
 
     authSlot.innerHTML = `
+      ${isAdmin ? `<a href="#admin" class="nav-admin-pill" style="margin-right:0.6rem;padding:0.4rem 0.9rem;border-radius:20px;background:#c9a96e;color:#1a2744;font-weight:700;font-size:0.82rem;text-decoration:none;"><i class="fas fa-crown"></i> Admin Portal</a>` : ''}
       <div class="nav-user" id="nav-user-toggle">
         <div class="nav-user-avatar">${initials}</div>
         <span class="nav-user-name">${firstName}</span>
         <i class="fas fa-chevron-down" style="font-size: 0.6rem; color: var(--text-muted);"></i>
         <div class="nav-user-dropdown" id="nav-user-dropdown">
+          ${isAdmin ? `<a href="#admin"><i class="fas fa-crown"></i> Admin Dashboard</a>` : ''}
           <a href="#home"><i class="fas fa-user"></i> My Account</a>
           <button class="logout-btn" id="btn-logout"><i class="fas fa-sign-out-alt"></i> Logout</button>
         </div>
@@ -129,11 +144,10 @@ function createNavbarFallback() {
     <div class="nav-links" id="nav-links">
       <a href="#home" class="active" data-page="home">Home</a>
       <a href="#products" data-page="products">Products</a>
-      <a href="#about" data-page="about">About</a>
       <a href="#contact" data-page="contact">Contact</a>
       <div class="nav-divider"></div>
-      <div id="nav-auth-slot"></div>
       <div class="nav-cart" id="cart-toggle" title="Shopping Cart"><i class="fas fa-shopping-bag"></i><span class="cart-count" id="cart-count" style="display:none;">0</span></div>
+      <div id="nav-auth-slot"></div>
     </div>
     <div style="display:flex;align-items:center;gap:1rem;">
       <div class="nav-cart" id="cart-toggle-mobile" title="Shopping Cart"><i class="fas fa-shopping-bag"></i><span class="cart-count" id="cart-count-mobile" style="display:none;">0</span></div>
@@ -161,7 +175,6 @@ function createNavbarFallback() {
   mobileMenu.innerHTML = `
     <a href="#home" data-page="home">Home</a>
     <a href="#products" data-page="products">Products</a>
-    <a href="#about" data-page="about">About</a>
     <a href="#contact" data-page="contact">Contact</a>
     <a href="#login" data-page="login">Login / Sign Up</a>
   `;

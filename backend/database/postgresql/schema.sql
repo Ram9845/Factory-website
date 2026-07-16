@@ -57,6 +57,8 @@ CREATE TABLE orders (
     address_pincode VARCHAR(10) DEFAULT '',
     total_amount    DECIMAL(10,2) NOT NULL,
     order_status    VARCHAR(50) DEFAULT 'placed',
+    order_source    VARCHAR(20) DEFAULT 'online',
+    notes           TEXT DEFAULT '',
     created_at      TIMESTAMP DEFAULT NOW()
 );
 
