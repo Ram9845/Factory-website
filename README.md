@@ -1,5 +1,13 @@
 # 👖 Pants Masters — Jeans/Pants Factory E-Commerce Website
 
+## Screenshots
+
+### Customer Website — Product Catalog
+![Customer Website - Product Catalog](images/user.png)
+
+### Admin Portal — Wholesale Order Management
+![Admin Portal - Order Management](images/admin.png)
+
 ## Tech Stack
 
 | Layer     | Technology                                       |
