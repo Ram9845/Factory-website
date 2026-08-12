@@ -63,6 +63,27 @@ npm run frontend
 
 Then open **http://localhost:3000** in your browser.
 
+### Option B: Run with Docker (Recommended)
+
+Make sure **Docker** and **Docker Compose** are installed, then:
+
+```bash
+docker compose up --build
+```
+
+This starts all 4 services automatically:
+| Service    | Port   | Description                     |
+|------------|--------|---------------------------------|
+| Frontend   | `3000` | Static file server (serve)      |
+| Backend    | `5000` | Node.js Express API             |
+| MongoDB    | `27017`| Product catalog database        |
+| PostgreSQL | `5432` | Users, orders, payments database|
+
+Open **http://localhost:3000** in your browser.
+
+To stop: `docker compose down`
+To stop and **delete all data**: `docker compose down -v`
+
 ## Project Structure
 
 ```
